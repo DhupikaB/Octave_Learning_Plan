@@ -1,11 +1,11 @@
-"""Make small, made-up data files for practising the PySpark User Guide, Chapter 1.
+"""Make small, made-up data files for practising the PySpark User Guide, Chapters 1 and 7.
 
 Run it from the course folder:
     python 02-pyspark/make_mock_data.py
 
 It writes into 02-pyspark/data/. Spark's own writer needs extra Hadoop tools
 (winutils) on Windows, so this script uses plain Python (csv, json) and
-pyarrow (Parquet) instead. Every name and number here is invented.
+pyarrow (Parquet and ORC) instead. Every name and number here is invented.
 """
 
 import csv
@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.orc as orc
 import pyarrow.parquet as pq
 
 DATA = Path(__file__).parent / "data"
@@ -67,6 +68,51 @@ def write_json_lines(path, rows):
             f.write(json.dumps(row) + "\n")
 
 
+# Chapter 7: messier files to practise read options
+
+# Semicolons between values, and the word NULL where a value is missing
+SEMICOLON_LINES = [
+    "id;name;age;department;salary",
+    "1;Nimal P.;30;HR;85000.0",
+    "2;Kavya S.;25;Finance;NULL",
+    "3;Ruwan D.;35;IT;150000.0",
+    "4;Anika F.;NULL;Marketing;78000.0",
+    "5;Tharindu W.;41;IT;175000.0",
+    "6;Sara M.;33;NULL;110000.0",
+    "7;Dilan K.;23;IT;NULL",
+    "8;Mala R.;38;HR;98000.0",
+]
+
+# Two broken rows: a word where a number should be, and too many values
+MESSY_LINES = [
+    "id,name,age",
+    "1,Nimal P.,30",
+    "2,Kavya S.,twenty-five",
+    "3,Ruwan D.,35",
+    "4,Anika F.,28,extra,values",
+    "5,Tharindu W.,41",
+]
+
+NOTES = [
+    "Spark splits data into partitions.",
+    "A DataFrame is immutable.",
+    "Transformations are lazy and actions run the work.",
+    "Parquet stores data by column.",
+    "Spark reads many file formats.",
+]
+
+# Sales split into folders by year, the way Spark's partitionBy writes them
+SALES = {
+    2025: [{"month": 11, "shop": "Colombo", "amount": 1200.0}, {"month": 12, "shop": "Kandy", "amount": 800.0}],
+    2026: [{"month": 1, "shop": "Colombo", "amount": 1500.0}, {"month": 1, "shop": "Galle", "amount": 600.0},
+           {"month": 2, "shop": "Kandy", "amount": 900.0}],
+}
+
+
+def write_lines(path, lines):
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main():
     DATA.mkdir(exist_ok=True)
     write_csv(DATA / "employees.csv", EMPLOYEES)
@@ -75,6 +121,14 @@ def main():
     write_json_lines(DATA / "staff.jsonl", STAFF)
     pq.write_table(pa.Table.from_pylist(STAFF), DATA / "staff.parquet")
     write_csv(DATA / "departments.csv", DEPARTMENTS)
+    orc.write_table(pa.Table.from_pylist(STAFF), DATA / "staff.orc")
+    write_lines(DATA / "staff_semicolon.csv", SEMICOLON_LINES)
+    write_lines(DATA / "staff_messy.csv", MESSY_LINES)
+    write_lines(DATA / "notes.txt", NOTES)
+    for year, rows in SALES.items():
+        folder = DATA / "sales" / f"year={year}"
+        folder.mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.Table.from_pylist(rows), folder / "part-0.parquet")
     for path in sorted(DATA.iterdir()):
         print(f"wrote {path.name}")
 

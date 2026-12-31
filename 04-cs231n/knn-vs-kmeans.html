@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KNN vs K-means: interactive</title>
+<style>
+  :root {
+    --ink: #1d2330; --muted: #5b6475; --line: #d9dee7; --panel: #f6f8fb; --accent: #1f4e9c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: var(--ink); background: #fff; line-height: 1.5; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 6px; padding-top: 18px; border-top: 1px solid var(--line); }
+  p.lead { color: var(--muted); margin-top: 0; }
+  table.cmp { border-collapse: collapse; width: 100%; margin: 14px 0 6px; font-size: 14px; }
+  table.cmp th, table.cmp td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  table.cmp th { background: var(--panel); }
+  table.cmp td:first-child { font-weight: bold; width: 22%; }
+  .row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .stage { flex: 1 1 420px; max-width: 560px; }
+  canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: block; touch-action: manipulation; }
+  canvas.clickable { cursor: crosshair; }
+  .side { flex: 1 1 280px; min-width: 260px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 6px; border: 1px solid #b9c2d0; background: #fff; cursor: pointer; }
+  button:hover { background: var(--panel); }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  .label { font-size: 13px; color: var(--muted); margin-right: 2px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 14px; }
+  .box h3 { margin: 0 0 6px; font-size: 15px; }
+  .result { font-size: 18px; font-weight: bold; margin: 8px 0 0; }
+  table.votes { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.votes td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  table.votes td.n { text-align: right; font-weight: bold; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .note { font-size: 13.5px; color: var(--muted); }
+  .key { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  ol.steps { padding-left: 20px; margin: 6px 0; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #e7eefb; color: var(--accent); font-weight: bold; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>KNN vs K-means</h1>
+<p class="lead">CS231n Lecture 2 companion page. Both names have a "K" and both use distances, but they solve different problems. All points here are made-up practice data.</p>
+
+<table class="cmp">
+  <tr><th></th><th>KNN (K-nearest neighbours)</th><th>K-means</th></tr>
+  <tr><td>Kind of task</td><td><b>Classification</b>: give a new point a label</td><td><b>Clustering</b>: find groups in the data</td></tr>
+  <tr><td>Labels?</td><td><b>Yes</b>: every training point already has a colour</td><td><b>No</b>: all points start grey</td></tr>
+  <tr><td>Seeds?</td><td><b>No</b> seeds, no centres</td><td><b>Yes</b>: starts from K random seeds (centres)</td></tr>
+  <tr><td>What K means</td><td>How many nearest neighbours vote</td><td>How many groups to make</td></tr>
+  <tr><td>Training</td><td>Just store the points: O(1)</td><td>Repeat "assign, move centres" until nothing changes</td></tr>
+  <tr><td>Prediction</td><td>Compare with every stored point: O(N)</td><td>Find the nearest centre</td></tr>
+</table>
+<p class="note">Easy way to remember: <b>KNN = neighbours vote</b> (needs labels). <b>K-means = move the means</b> (makes its own groups).</p>
+
+<!-- ================= 1. KNN ================= -->
+<h2>1. KNN: click to place a new point <span class="tag">has labels, no seeds</span></h2>
+<p class="note">The 20 coloured points are the labelled training data. Click anywhere to place a new point (the black star). Lines go to its K nearest neighbours, and the most common colour wins. In a tie, the colour with the closest neighbour wins.</p>
+
+<div class="row">
+  <div class="stage">
+    <canvas id="knnCanvas" class="clickable" width="800" height="600" aria-label="KNN plot: click to place a new point"></canvas>
+    <div class="controls">
+      <span class="label">K =</span>
+      <span id="kButtons"></span>
+    </div>
+    <div class="controls">
+      <button id="areasBtn">Show predicted areas</button>
+      <button id="resetQuery">Put the point back at (240, 85)</button>
+    </div>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h3>New point <span id="qpos"></span></h3>
+      <table class="votes" id="neighbourTable"></table>
+      <h3 style="margin-top:12px">Votes</h3>
+      <table class="votes" id="voteTable"></table>
+      <p class="result" id="knnResult"></p>
+      <p class="note" id="tieNote"></p>
+    </div>
+    <div class="box" style="margin-top:12px">
+      <h3>Try this</h3>
+      <ol class="steps">
+        <li>At (240, 85) with <b>K = 1</b>, the nearest point is the odd blue one, so the answer is <b>blue</b>.</li>
+        <li>Switch to <b>K = 3</b>: two of the three neighbours are orange, so it becomes <b>orange</b>.</li>
+        <li>Press <b>Show predicted areas</b> and change K. Watch the small blue island near the orange group.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 2. How the areas form ================= -->
+<h2>2. How KNN areas form (nobody draws the borders)</h2>
+<p class="note">Every spot on the map takes the colour KNN would predict there. A border is just where that answer changes. Start with 2 points and add the rest one at a time.</p>
+
+<div class="row">
+  <div class="stage">
+    <canvas id="areaCanvas" width="800" height="600" aria-label="KNN areas built up one point at a time"></canvas>
+    <div class="controls">
+      <button id="addOne">Add next point</button>
+      <button id="addAll">Add all</button>
+      <button id="backTo2">Back to 2 points</button>
+    </div>
+    <div class="controls">
+      <span class="label">K =</span>
+      <button id="area1" class="on">1</button>
+      <button id="area5">5</button>
+    </div>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h3 id="areaCount"></h3>
+      <p id="areaText" style="margin:0"></p>
+    </div>
+    <div class="box" style="margin-top:12px">
+      <h3>What to notice</h3>
+      <ul style="padding-left:18px;margin:6px 0">
+        <li>With <b>2 points</b> the border is a straight line exactly halfway between them.</li>
+        <li>Each new point takes over the area closest to it, so the borders bend.</li>
+        <li>With all 20 points and <b>K = 1</b>, the blue point at (235, 95) makes a small <b>blue island</b> inside the orange area.</li>
+        <li>With <b>K = 5</b>, its 5 nearest neighbours there are 4 orange and 1 blue, so orange wins and the island disappears. The point itself is still blue: only the predicted area changed.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 3. K-means ================= -->
+<h2>3. K-means: find 4 groups with no labels <span class="tag">has seeds, no labels</span></h2>
+<p class="note">The same 20 points, but grey: K-means doesn't know any colours. It drops 4 random seeds (the crosses) and repeats two steps until nothing changes.</p>
+
+<div class="row">
+  <div class="stage">
+    <canvas id="kmCanvas" width="800" height="600" aria-label="K-means plot"></canvas>
+    <div class="controls">
+      <button id="kmNext">Next step</button>
+      <button id="kmRun">Run to the end</button>
+      <button id="kmSeeds">New random seeds</button>
+    </div>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h3 id="kmTitle"></h3>
+      <p id="kmText" style="margin:0"></p>
+    </div>
+    <div class="box" style="margin-top:12px">
+      <h3>The two steps</h3>
+      <ol class="steps">
+        <li><b>Assign</b>: each point joins its nearest centre (a line is drawn to it).</li>
+        <li><b>Move</b>: each centre moves to the average (mean) position of its points. That's where the name "K-means" comes from.</li>
+      </ol>
+      <p class="note" style="margin:6px 0 0">Stop when an assign step changes nobody's group. Different seeds can end in different groups. That's why people often run K-means a few times and keep the best result.</p>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<script>
+// ---------- data: x, y on a 400 x 300 area, y goes down ----------
+const RAW = {
+  blue:   [[60,60],[95,45],[80,95],[120,80],[235,95]],
+  orange: [[270,60],[310,50],[340,85],[290,105],[255,125]],
+  green:  [[60,210],[95,235],[75,255],[125,215],[110,185]],
+  purple: [[280,215],[315,200],[340,240],[295,250],[250,235]]
+};
+const COLOR = { blue: "#2f6fd6", orange: "#ee8a1f", green: "#2e9e4f", purple: "#8a4fd0" };
+const SHADE = { blue: "rgba(47,111,214,.17)", orange: "rgba(238,138,31,.19)", green: "rgba(46,158,79,.17)", purple: "rgba(138,79,208,.17)" };
+const POINTS = [];
+for (const lab in RAW) for (const [x, y] of RAW[lab]) POINTS.push({ x, y, label: lab });
+
+// order used in section 2: start with one blue and one orange far apart, then the rest
+const ADD_ORDER = [[60,60,"blue"],[340,85,"orange"],[60,210,"green"],[315,200,"purple"],
+  [95,45,"blue"],[310,50,"orange"],[95,235,"green"],[280,215,"purple"],[80,95,"blue"],[270,60,"orange"],
+  [75,255,"green"],[340,240,"purple"],[120,80,"blue"],[290,105,"orange"],[125,215,"green"],[295,250,"purple"],
+  [110,185,"green"],[250,235,"purple"],[255,125,"orange"],[235,95,"blue"]].map(([x,y,label]) => ({x,y,label}));
+
+const W = 400, H = 300;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------- KNN with the tie rule ----------
+function knn(points, q, k) {
+  const sorted = points.map(p => ({ p, d: dist(p, q) })).sort((a, b) => a.d - b.d);
+  const nb = sorted.slice(0, Math.min(k, points.length));
+  const votes = {};
+  nb.forEach(n => votes[n.p.label] = (votes[n.p.label] || 0) + 1);
+  const best = Math.max(...Object.values(votes));
+  const tied = Object.keys(votes).filter(l => votes[l] === best);
+  // tie: among the tied colours, the one whose neighbour is closest wins
+  const winner = nb.find(n => tied.includes(n.p.label)).p.label;
+  return { nb, votes, winner, tied };
+}
+
+// ---------- canvas helpers ----------
+function setup(canvas) {
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  return ctx;
+}
+function clear(ctx) {
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#eef1f5"; ctx.lineWidth = 1;
+  for (let x = 50; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 50; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+function areas(ctx, points, k) {
+  const s = 4;
+  for (let x = 0; x < W; x += s) for (let y = 0; y < H; y += s) {
+    ctx.fillStyle = SHADE[knn(points, { x: x + s / 2, y: y + s / 2 }, k).winner];
+    ctx.fillRect(x, y, s, s);
+  }
+}
+function dot(ctx, p, fill, r = 6) {
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+  ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+}
+function star(ctx, p) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 4 : 10, a = -Math.PI / 2 + i * Math.PI / 5;
+    ctx.lineTo(p.x + r * Math.cos(a), p.y + r * Math.sin(a));
+  }
+  ctx.closePath(); ctx.fillStyle = "#111"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function cross(ctx, p, color) {
+  ctx.lineWidth = 4; ctx.strokeStyle = "#fff";
+  for (const pass of [0, 1]) {
+    ctx.beginPath(); ctx.moveTo(p.x - 9, p.y - 9); ctx.lineTo(p.x + 9, p.y + 9);
+    ctx.moveTo(p.x + 9, p.y - 9); ctx.lineTo(p.x - 9, p.y + 9); ctx.stroke();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = color;
+  }
+}
+const swatch = lab => `<span class="dot" style="background:${COLOR[lab]}"></span>${lab}`;
+
+// ================= 1. KNN =================
+const knnCanvas = document.getElementById("knnCanvas");
+const kctx = setup(knnCanvas);
+let query = { x: 240, y: 85 }, K = 1, showAreas = false;
+
+const kBox = document.getElementById("kButtons");
+[1, 3, 5, 7, 9].forEach(k => {
+  const b = document.createElement("button");
+  b.textContent = k; b.style.marginRight = "6px";
+  b.onclick = () => { K = k; drawKnn(); };
+  kBox.appendChild(b);
+});
+
+function drawKnn() {
+  [...kBox.children].forEach(b => b.classList.toggle("on", +b.textContent === K));
+  clear(kctx);
+  if (showAreas) areas(kctx, POINTS, K);
+  const r = knn(POINTS, query, K);
+  kctx.lineWidth = 1.6; kctx.setLineDash([4, 3]);
+  r.nb.forEach(n => { kctx.strokeStyle = COLOR[n.p.label]; kctx.beginPath(); kctx.moveTo(query.x, query.y); kctx.lineTo(n.p.x, n.p.y); kctx.stroke(); });
+  kctx.setLineDash([]);
+  POINTS.forEach(p => dot(kctx, p, COLOR[p.label]));
+  r.nb.forEach(n => { kctx.beginPath(); kctx.arc(n.p.x, n.p.y, 9, 0, 2 * Math.PI); kctx.strokeStyle = "#111"; kctx.lineWidth = 1.2; kctx.stroke(); });
+  star(kctx, query);
+
+  document.getElementById("qpos").textContent = `at (${Math.round(query.x)}, ${Math.round(query.y)})`;
+  document.getElementById("neighbourTable").innerHTML =
+    `<tr><td><b>#</b></td><td><b>Neighbour</b></td><td class="n">distance</td></tr>` +
+    r.nb.map((n, i) => `<tr><td>${i + 1}</td><td>${swatch(n.p.label)} (${n.p.x}, ${n.p.y})</td><td class="n">${n.d.toFixed(1)}</td></tr>`).join("");
+  document.getElementById("voteTable").innerHTML = Object.keys(r.votes)
+    .sort((a, b) => r.votes[b] - r.votes[a])
+    .map(l => `<tr><td>${swatch(l)}</td><td class="n">${r.votes[l]}</td></tr>`).join("");
+  document.getElementById("knnResult").innerHTML = `Prediction: <span style="color:${COLOR[r.winner]}">${r.winner}</span>`;
+  document.getElementById("tieNote").textContent = r.tied.length > 1
+    ? `Tie between ${r.tied.join(" and ")}: ${r.winner} wins because its neighbour is the closest.` : "";
+  document.getElementById("areasBtn").classList.toggle("on", showAreas);
+}
+function toCanvas(canvas, e) {
+  const b = canvas.getBoundingClientRect();
+  return { x: (e.clientX - b.left) / b.width * W, y: (e.clientY - b.top) / b.height * H };
+}
+knnCanvas.addEventListener("click", e => { query = toCanvas(knnCanvas, e); drawKnn(); });
+document.getElementById("areasBtn").onclick = () => { showAreas = !showAreas; drawKnn(); };
+document.getElementById("resetQuery").onclick = () => { query = { x: 240, y: 85 }; drawKnn(); };
+drawKnn();
+
+// ================= 2. How areas form =================
+const actx = setup(document.getElementById("areaCanvas"));
+let shown = 2, areaK = 1;
+function drawAreas() {
+  const pts = ADD_ORDER.slice(0, shown);
+  const k = Math.min(areaK, pts.length);
+  clear(actx); areas(actx, pts, k);
+  pts.forEach((p, i) => dot(actx, p, COLOR[p.label], i === shown - 1 && shown > 2 ? 8 : 6));
+  if (shown === ADD_ORDER.length) {
+    actx.beginPath(); actx.arc(235, 95, 13, 0, 2 * Math.PI); actx.strokeStyle = "#111"; actx.setLineDash([3, 3]); actx.lineWidth = 1.3; actx.stroke(); actx.setLineDash([]);
+  }
+  document.getElementById("areaCount").textContent = `${shown} of 20 points, K = ${areaK}` + (k < areaK ? ` (only ${k} points so far, so all of them vote)` : "");
+  let t;
+  if (shown === 2) t = "Two points: every spot is closer to one or the other, so the border is the straight line halfway between them.";
+  else if (shown < 20) { const p = ADD_ORDER[shown - 1]; t = `Just added a ${p.label} point at (${p.x}, ${p.y}) (drawn bigger). The area closest to it changed colour.`; }
+  else t = areaK === 1 ? "All 20 points. Look inside the dashed circle: the odd blue point makes its own small blue island. Switch to K = 5." : "All 20 points with K = 5. The blue island is gone, because around (235, 95) four of the five nearest points are orange. Borders are smoother with a bigger K.";
+  document.getElementById("areaText").textContent = t;
+  document.getElementById("addOne").disabled = document.getElementById("addAll").disabled = shown === 20;
+  document.getElementById("area1").classList.toggle("on", areaK === 1);
+  document.getElementById("area5").classList.toggle("on", areaK === 5);
+}
+document.getElementById("addOne").onclick = () => { shown = Math.min(20, shown + 1); drawAreas(); };
+document.getElementById("addAll").onclick = () => { shown = 20; drawAreas(); };
+document.getElementById("backTo2").onclick = () => { shown = 2; drawAreas(); };
+document.getElementById("area1").onclick = () => { areaK = 1; drawAreas(); };
+document.getElementById("area5").onclick = () => { areaK = 5; drawAreas(); };
+drawAreas();
+
+// ================= 3. K-means =================
+const mctx = setup(document.getElementById("kmCanvas"));
+const CL = ["#d93838", "#11939a", "#c99a00", "#d4479b"];   // cluster colours: NOT the label colours
+const CLN = ["red", "teal", "yellow", "pink"];
+let km;
+function newSeeds() {
+  const centres = [];
+  for (let i = 0; i < 4; i++) centres.push({ x: 20 + Math.random() * (W - 40), y: 20 + Math.random() * (H - 40) });
+  km = { centres, prev: null, assign: null, phase: "assign", step: 0, done: false, lastChanged: 0 };
+  drawKm();
+}
+function kmStep() {
+  if (km.done) return;
+  if (km.phase === "assign") {
+    const a = POINTS.map(p => { let b = 0; km.centres.forEach((c, i) => { if (dist(p, c) < dist(p, km.centres[b])) b = i; }); return b; });
+    const changed = km.assign ? a.filter((v, i) => v !== km.assign[i]).length : POINTS.length;
+    km.assign = a; km.lastChanged = changed; km.step++; km.prev = null;
+    if (changed === 0) km.done = true; else km.phase = "move";
+  } else {
+    km.prev = km.centres.map(c => ({ ...c }));
+    km.centres = km.centres.map((c, i) => {
+      const mine = POINTS.filter((p, j) => km.assign[j] === i);
+      if (!mine.length) return c;   // a centre with no points stays where it is
+      return { x: mine.reduce((s, p) => s + p.x, 0) / mine.length, y: mine.reduce((s, p) => s + p.y, 0) / mine.length };
+    });
+    km.step++; km.phase = "assign";
+  }
+  drawKm();
+}
+function drawKm() {
+  clear(mctx);
+  if (km.assign) {
+    mctx.lineWidth = 1; mctx.globalAlpha = .55;
+    POINTS.forEach((p, j) => { const c = km.centres[km.assign[j]]; mctx.strokeStyle = CL[km.assign[j]]; mctx.beginPath(); mctx.moveTo(p.x, p.y); mctx.lineTo(c.x, c.y); mctx.stroke(); });
+    mctx.globalAlpha = 1;
+  }
+  if (km.prev) km.prev.forEach((c, i) => {
+    mctx.globalAlpha = .35; cross(mctx, c, CL[i]); mctx.globalAlpha = 1;
+    mctx.strokeStyle = CL[i]; mctx.lineWidth = 1.5; mctx.setLineDash([3, 3]);
+    mctx.beginPath(); mctx.moveTo(c.x, c.y); mctx.lineTo(km.centres[i].x, km.centres[i].y); mctx.stroke(); mctx.setLineDash([]);
+  });
+  POINTS.forEach((p, j) => dot(mctx, p, km.assign ? CL[km.assign[j]] : "#9aa3b2"));
+  km.centres.forEach((c, i) => cross(mctx, c, CL[i]));
+
+  const title = document.getElementById("kmTitle"), text = document.getElementById("kmText");
+  if (km.step === 0) { title.textContent = "Start: 4 random seeds"; text.textContent = "All points are grey because K-means has no labels. Press Next step to assign each point to its nearest seed."; }
+  else if (km.done) { title.textContent = `Finished after ${km.step} steps`; text.textContent = "This assign step changed nobody's group, so the centres won't move again. K-means has stopped. Try New random seeds: sometimes it ends with different groups."; }
+  else if (km.phase === "move") { title.textContent = `Step ${km.step}: assign`; text.textContent = `${km.lastChanged} point${km.lastChanged === 1 ? "" : "s"} joined a new group. Each point is joined to its nearest centre. Next: move each centre to the mean of its points.`; }
+  else {
+    const sizes = CLN.map((n, i) => `${n} ${km.assign.filter(a => a === i).length}`).join(", ");
+    title.textContent = `Step ${km.step}: move`; text.textContent = `Each centre moved to the average position of its points (faded cross = where it was). Group sizes: ${sizes}. Next: assign again.`;
+  }
+  document.getElementById("kmNext").disabled = document.getElementById("kmRun").disabled = km.done;
+}
+document.getElementById("kmNext").onclick = kmStep;
+document.getElementById("kmRun").onclick = () => { let n = 0; while (!km.done && n++ < 100) kmStep(); };
+document.getElementById("kmSeeds").onclick = newSeeds;
+newSeeds();
+</script>
+</body>
+</html>

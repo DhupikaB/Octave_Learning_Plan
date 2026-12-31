@@ -19,3 +19,6 @@ derby.log
 
 # Local editor settings
 .vscode/
+
+# Spark write output from the notebooks
+dataout/
